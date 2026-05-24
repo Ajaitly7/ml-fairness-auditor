@@ -38,6 +38,7 @@ TARGET_COL  = "income"
 CATEGORICAL_COLS = [
     "workclass", "marital_status", "occupation",
     "relationship", "native_country",
+    # OpenML hyphenated variants (normalized to underscore in loader)
 ]
 CONTINUOUS_COLS = [
     "age", "education_num", "capital_gain",

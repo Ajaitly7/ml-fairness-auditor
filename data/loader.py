@@ -19,53 +19,39 @@ from pathlib import Path
 from typing import Tuple
 
 import pandas as pd
+from sklearn.datasets import fetch_openml
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-DATA_DIR = PROJECT_ROOT / "data" / "raw"
-
-TRAIN_URL = "https://archive.ics.uci.edu/ml/machine-learning-databases/adult/adult.data"
-TEST_URL  = "https://archive.ics.uci.edu/ml/machine-learning-databases/adult/adult.test"
-
-COLUMNS = [
-    "age", "workclass", "fnlwgt", "education", "education_num",
-    "marital_status", "occupation", "relationship", "race", "sex",
-    "capital_gain", "capital_loss", "hours_per_week", "native_country",
-    "income",
-]
+DATA_DIR  = PROJECT_ROOT / "data" / "raw"
+CACHE_CSV = DATA_DIR / "adult_openml.csv"
 
 SENSITIVE_ATTRIBUTES = ["sex", "race", "age_group"]
 
 
-def _download(url: str, dest: Path) -> None:
-    print(f"  Downloading {url} → {dest.name}")
-    urllib.request.urlretrieve(url, dest)
-
-
-def _load_raw(path: Path, skip_rows: int = 0) -> pd.DataFrame:
-    df = pd.read_csv(
-        path,
-        names=COLUMNS,
-        skiprows=skip_rows,
-        skipinitialspace=True,
-        na_values="?",
-    )
-    return df
-
-
 def _clean(df: pd.DataFrame) -> pd.DataFrame:
-    # Strip whitespace from string columns
-    str_cols = df.select_dtypes(include="object").columns
-    df[str_cols] = df[str_cols].apply(lambda c: c.str.strip())
+    """Normalize column types and create age_group bins."""
+    # Normalize hyphenated column names → underscores (OpenML uses hyphens)
+    df.columns = [c.replace("-", "_") for c in df.columns]
 
-    # Normalize target: '>50K.' and '>50K' → 1, '<=50K.' and '<=50K' → 0
-    df["income"] = df["income"].str.rstrip(".").map({">50K": 1, "<=50K": 0})
+    # Ensure age is numeric
+    df["age"] = pd.to_numeric(df["age"], errors="coerce")
 
-    # Drop rows with any missing values
+    # Normalize target column (may come as category or string)
+    target = df["income"].astype(str).str.strip().str.rstrip(".")
+    df["income"] = target.map(lambda x: 1 if ">50K" in x else 0)
+
+    # Standardize sex / race labels
+    for col in ["sex", "race", "workclass", "occupation",
+                "marital_status", "relationship", "native_country"]:
+        if col in df.columns:
+            df[col] = df[col].astype(str).str.strip()
+
+    # Drop rows with missing values
     df = df.dropna().reset_index(drop=True)
 
-    # Create age group bins for subgroup analysis
+    # Age group bins for subgroup analysis
     df["age_group"] = pd.cut(
         df["age"],
         bins=[0, 25, 35, 45, 55, 65, 100],
@@ -77,24 +63,26 @@ def _clean(df: pd.DataFrame) -> pd.DataFrame:
 
 def load_adult(use_cache: bool = True) -> pd.DataFrame:
     """
-    Download (or load from cache) the Adult Income dataset.
-    Returns a cleaned DataFrame with all original columns plus 'age_group'.
+    Load the Adult Income dataset via sklearn's fetch_openml (OpenML ID 1590).
+    Caches locally to data/raw/adult_openml.csv after first download.
+    Returns a cleaned DataFrame with all columns plus 'age_group'.
     """
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    train_path = DATA_DIR / "adult.data"
-    test_path  = DATA_DIR / "adult.test"
 
-    if not train_path.exists() or not use_cache:
-        _download(TRAIN_URL, train_path)
-    if not test_path.exists() or not use_cache:
-        _download(TEST_URL, test_path)
+    if CACHE_CSV.exists() and use_cache:
+        print(f"  Loading from cache: {CACHE_CSV}")
+        df = pd.read_csv(CACHE_CSV)
+    else:
+        print("  Fetching Adult dataset via sklearn fetch_openml (OpenML ID 1590)...")
+        dataset = fetch_openml(data_id=1590, as_frame=True, parser="auto")
+        df = dataset.frame.copy()
+        # fetch_openml uses 'class' as the target column name
+        if "class" in df.columns:
+            df = df.rename(columns={"class": "income"})
+        df.to_csv(CACHE_CSV, index=False)
+        print(f"  Cached to {CACHE_CSV}")
 
-    train_df = _load_raw(train_path, skip_rows=0)
-    test_df  = _load_raw(test_path,  skip_rows=1)   # test file has a header row
-
-    df = pd.concat([train_df, test_df], ignore_index=True)
     df = _clean(df)
-
     print(f"  Loaded {len(df):,} samples, {len(df.columns)} columns")
     return df
 
