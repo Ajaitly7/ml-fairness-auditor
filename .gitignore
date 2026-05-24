@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+*.db
+data/raw/
+gold_set.csv
+*.png
+*.pdf
+reports/output/
+.env
+.DS_Store
+dist/
+*.egg-info/
