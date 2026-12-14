@@ -179,3 +179,35 @@ def test_biased_groups_are_significant(audit_db):
     assert len(gaps) > 0
     for g in gaps:
         assert g["p_value"] < 0.05
+
+
+# ── Exact chi-square p-values ────────────────────────────────────────────────
+
+from fairness.statistical import _chi2_pvalue
+
+
+@pytest.mark.parametrize("df,critical", [
+    (1, 3.841458820694124),
+    (2, 5.991464547107979),
+    (3, 7.814727903251178),
+    (4, 9.487729036781154),
+    (5, 11.070497693516351),
+    (10, 18.307038053275146),
+])
+def test_chi2_pvalue_at_5pct_critical_values(df, critical):
+    """At the textbook 5% critical value the p-value is exactly 0.05."""
+    assert _chi2_pvalue(critical, df) == pytest.approx(0.05, abs=1e-9)
+
+
+def test_chi2_pvalue_closed_forms():
+    """df=2 has p = exp(-x/2); df=1 has p = erfc(sqrt(x/2))."""
+    import math
+    for x in (0.5, 2.0, 7.3):
+        assert _chi2_pvalue(x, 2) == pytest.approx(math.exp(-x / 2), rel=1e-12)
+        assert _chi2_pvalue(x, 1) == pytest.approx(math.erfc(math.sqrt(x / 2)), rel=1e-12)
+
+
+def test_chi2_pvalue_zero_statistic_and_monotone():
+    assert _chi2_pvalue(0.0, 3) == 1.0
+    ps = [_chi2_pvalue(x, 3) for x in (0.5, 1, 2, 5, 10, 20)]
+    assert ps == sorted(ps, reverse=True)

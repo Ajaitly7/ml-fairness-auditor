@@ -36,24 +36,35 @@ from database.connection import DatabaseConnection
 
 def _chi2_pvalue(statistic: float, df: int) -> float:
     """
-    Approximate p-value for chi-square distribution using the
-    regularized incomplete gamma function (scipy-free).
-    Uses a simple numerical approximation sufficient for hypothesis testing.
+    Exact p-value (upper tail) of the chi-square distribution, scipy-free.
+
+    Uses the closed-form survival function for integer degrees of freedom:
+      even df:  exp(-x/2) * sum_{i=0}^{df/2-1} (x/2)^i / i!
+      odd df:   erfc(sqrt(x/2)) + exp(-x/2) * sum_{i=1}^{(df-1)/2} (x/2)^(i-1/2) / Gamma(i+1/2)
     """
-    # Use chi2 survival function approximation via normal approximation
-    # for large df, or direct for df=1
-    if df == 1:
-        # Wilson-Hilferty approximation
-        z = (statistic / df) ** (1/3)
-        mu = 1 - 2 / (9 * df)
-        sigma = math.sqrt(2 / (9 * df))
-        z_score = (z - mu) / sigma
-        # Standard normal survival function approximation
-        p = _normal_sf(z_score)
+    if df < 1:
+        raise ValueError("df must be a positive integer")
+    if statistic <= 0:
+        return 1.0
+
+    half_x = statistic / 2.0
+    if df % 2 == 0:
+        term = 1.0
+        total = 1.0
+        for i in range(1, df // 2):
+            term *= half_x / i
+            total += term
+        p = math.exp(-half_x) * total
     else:
-        # General chi2 approximation via normal
-        z_score = math.sqrt(2 * statistic) - math.sqrt(2 * df - 1)
-        p = _normal_sf(z_score)
+        p = math.erfc(math.sqrt(half_x))
+        if df > 1:
+            # term_i = (x/2)^(i-1/2) / Gamma(i+1/2), built up iteratively
+            term = math.sqrt(half_x) / math.gamma(1.5)
+            total = term
+            for i in range(2, (df - 1) // 2 + 1):
+                term *= half_x / (i - 0.5)
+                total += term
+            p += math.exp(-half_x) * total
     return max(0.0, min(1.0, p))
 
 
